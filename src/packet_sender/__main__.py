@@ -21,12 +21,13 @@ def permission_error():
         sys.exit("error: Operation not permitted")
 
 
-def _send(pkt: Packet, count: int, inter: float, iface: str | None):
+def _send(pkt: Packet | list[Packet], count: int, inter: float, iface: str | None):
     start_time = time.time()
     with permission_error():
         sendp(x=pkt, count=count, inter=inter, iface=iface, verbose=False)
     duration = round(time.time() - start_time, 3)
-    print(f"sent {count} packet{'s' if count > 1 else ''} in {duration}s")
+    total = count * (len(pkt) if isinstance(pkt, list) else 1)
+    print(f"sent {total} packet{'s' if total > 1 else ''} in {duration}s")
 
 
 def _sr(
@@ -35,16 +36,19 @@ def _sr(
     timeout: int,
     iface: str | None,
     json: bool,
-    pkt: Packet | None = None,
+    pkt: Packet | list[Packet] | None = None,
+    inter: float = 0,
 ):
     with permission_error():
         if pkt and not (bpf or filter_func):
-            res = srp1(pkt, timeout=timeout, iface=iface, verbose=False)
+            res = srp1(pkt, timeout=timeout, inter=inter, iface=iface, verbose=False)
         else:
             s = sniff(
                 iface=iface,
                 filter=bpf,
-                started_callback=lambda: sendp(x=pkt, iface=iface, verbose=False) if pkt else None,
+                started_callback=lambda: (
+                    sendp(x=pkt, inter=inter, iface=iface, verbose=False) if pkt else None
+                ),
                 lfilter=filter_func,
                 count=1,
                 timeout=timeout,
@@ -84,7 +88,18 @@ if __name__ == "__main__":
     )
     packet_parser = argparse.ArgumentParser(add_help=False)
     packet_parser.add_argument(
-        "pkt", metavar="PACKET", type=arg_types.packet, help="a packet encoded as a JSON string"
+        "pkt",
+        metavar="PACKET",
+        type=arg_types.packet,
+        help="a packet, or a list of packets, encoded as a JSON string",
+    )
+
+    inter_parser = argparse.ArgumentParser(add_help=False)
+    inter_parser.add_argument(
+        "--inter",
+        type=arg_types.unsigned_float,
+        default=0,
+        help="time (in s) between sending two packets (default: 0)",
     )
 
     main_parser = argparse.ArgumentParser(
@@ -95,22 +110,16 @@ if __name__ == "__main__":
 
     send_parser = subparsers.add_parser(
         "send",
-        parents=[iface_parser, packet_parser],
+        parents=[iface_parser, packet_parser, inter_parser],
         help="send packet(s)",
-        description="send a packet, or any number of packet instances",
+        description="send a packet, or a list of packets, any number of times",
     )
     send_parser.add_argument(
         "-c",
         "--count",
         type=arg_types.positive_int,
         default=1,
-        help="number of packets to send (default: 1)",
-    )
-    send_parser.add_argument(
-        "--inter",
-        type=arg_types.unsigned_float,
-        default=0,
-        help="time (in s) between sending two packets (default: 0)",
+        help="number of times to send the packet, or the list of packets (default: 1)",
     )
     send_parser.set_defaults(action=_send)
 
@@ -150,11 +159,12 @@ if __name__ == "__main__":
     sr_parser = subparsers.add_parser(
         "sr",
         add_help=False,
-        parents=[packet_parser, sniff_parser],
-        help="send a packet and capture the response",
+        parents=[packet_parser, sniff_parser, inter_parser],
+        help="send packet(s) and capture the response",
         description=(
-            "send a packet and capture the response. First packet to match the filters is"
-            " considered the response. If no filter is given, will try to determined the"
+            "send a packet, or a list of packets, and capture the response. First packet"
+            " to match the filters is"
+            " considered the response. If no filter is given, will try to determine the"
             " response packet automatically"
         ),
     )
@@ -205,7 +215,7 @@ if __name__ == "__main__":
                 )
         action(**args)
     elif args["version"]:
-        print("version: 1.3")
+        print("version: 1.4")
     else:
         main_parser.print_help()
     sys.exit()

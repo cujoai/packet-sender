@@ -32,7 +32,7 @@ def interface(iface: str) -> str:
     return iface
 
 
-def packet(pkt_json: str) -> Packet:
+def packet(pkt_json: str) -> Packet | list[Packet]:
     try:
         return json_to_packet(pkt_json)
     except JSONDecodeError as e:

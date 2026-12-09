@@ -73,12 +73,19 @@ def layer_list_to_packet(layer_list: list[Packet]) -> Packet:
     return cast(Packet, pkt)
 
 
-def json_to_packet(json_str: str) -> Packet:
-    layer_list = json_hints.loads(json_str, hinted_types=SCAPY_TYPES)
+def _validate_packet(layer_list: object) -> Packet:
     assert isinstance(layer_list, list) and len(layer_list) > 1, "packet is not a list of layers"
     for layer in layer_list:
         assert issubclass(type(layer), Packet), f"{type(layer).__name__} is not a layer"
-    return layer_list_to_packet(layer_list)
+    return layer_list_to_packet(cast(list[Packet], layer_list))
+
+
+def json_to_packet(json_str: str) -> Packet | list[Packet]:
+    """Decode a packet (a list of layers) or a list of packets (a list of lists of layers)"""
+    obj = json_hints.loads(json_str, hinted_types=SCAPY_TYPES)
+    if isinstance(obj, list) and obj and all(isinstance(item, list) for item in obj):
+        return [_validate_packet(layer_list) for layer_list in obj]
+    return _validate_packet(obj)
 
 
 def packet_to_json(pkt: Packet) -> str:
